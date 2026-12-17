@@ -214,6 +214,28 @@ class ScanTests(unittest.TestCase):
         self.assertTrue(scan.devices[0].writable)
         hidpp.close_devices(scan.devices)
 
+    def test_bluetooth_ff43_vendor_page_descriptor_is_discovered(self):
+        with tempfile.TemporaryDirectory() as root:
+            device = Path(root) / "hidraw5" / "device"
+            device.mkdir(parents=True)
+            (device / "uevent").write_text(
+                "HID_ID=0005:0000046D:0000B019\n"
+                "HID_NAME=Logitech Wireless Mouse MX Master 2S\n"
+            )
+            # MX Master 2S Bluetooth descriptor uses vendor page 0xFF43
+            # (06 43 ff) with long report ID 0x11, not 0xFF00.
+            (device / "report_descriptor").write_bytes(b"\x06\x43\xff\x85\x11")
+            nodes = hidpp.find_hidpp_nodes(root)
+            self.assertEqual(len(nodes), 1)
+            node = nodes[0]
+            self.assertEqual(
+                (node.path, node.bus, node.vendor, node.product, node.name),
+                ("/dev/hidraw5", 5, 0x046D, 0xB019, "Logitech Wireless Mouse MX Master 2S"),
+            )
+            self.assertTrue(hidpp._supports_hidpp(b"\x06\x43\xff\x85\x11"))
+            self.assertTrue(hidpp._supports_hidpp(b"\x06\x00\xff\x85\x11"))
+            self.assertFalse(hidpp._supports_hidpp(b"\x06\x43\xff\x85\x01"))
+
     def test_bt_product_is_read_from_uevent_before_any_request(self):
         with tempfile.TemporaryDirectory() as root:
             device = Path(root) / "hidraw0" / "device"

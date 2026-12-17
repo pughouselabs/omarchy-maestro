@@ -148,8 +148,28 @@ _HID_DEVICE_DIR = re.compile(r"^[0-9A-F]{4}:[0-9A-F]{4}:[0-9A-F]{4}\.[0-9A-F]{4}
 
 
 def _supports_hidpp(descriptor: bytes) -> bool:
-    # Vendor usage page 0xFF00 plus long report ID 0x11.
-    return b"\x06\x00\xff" in descriptor and b"\x85\x11" in descriptor
+    # Vendor-defined usage page (0xFF00 on receivers/Windows; some Bluetooth
+    # mice such as the MX Master 2S use 0xFF43) plus long report ID 0x11.
+    vendor_page = False
+    i = 0
+    while i < len(descriptor):
+        prefix = descriptor[i]
+        if prefix == 0xFE:
+            if i + 2 >= len(descriptor):
+                break
+            i += 3 + descriptor[i + 1]
+            continue
+        size = prefix & 0x03
+        size = 4 if size == 3 else size
+        if (
+            prefix == 0x06
+            and size == 2
+            and i + 2 < len(descriptor)
+            and descriptor[i + 2] == 0xFF
+        ):
+            vendor_page = True
+        i += 1 + size
+    return vendor_page and b"\x85\x11" in descriptor
 
 
 def find_hidpp_nodes(sysfs: str = "/sys/class/hidraw") -> list[HidrawNode]:
